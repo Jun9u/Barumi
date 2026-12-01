@@ -1,13 +1,7 @@
+import { analyzeRecording } from "./analyze";
 import { RecordingPlayer, sessionClips } from "./RecordingPlayer";
 import { useEffect, useRef, useState } from "react";
-import {
-  api,
-  delay,
-  isMock,
-  validIssues,
-  type Entry,
-  type Sentence,
-} from "./api";
+import { isMock, validIssues, type Entry, type Sentence } from "./api";
 import { capture, micMessage } from "./record";
 import s from "./ui.module.css";
 const labels = {
@@ -15,8 +9,8 @@ const labels = {
   permission: "권한 요청",
   recording: "녹음 중",
   ready: "녹음 확인",
-  upload: "업로드 중",
-  analysis: "분석 중",
+  upload: "음성을 보내고 있어요",
+  analysis: "발음을 분석하고 있어요",
   done: "완료",
   error: "오류",
 };
@@ -44,7 +38,13 @@ export function Feedback({ a }: { a: Entry }) {
       </div>
       <RecordingPlayer key={a.attemptId} id={a.attemptId} />
       <small>{new Date(a.savedAt).toLocaleString("ko-KR")}</small>
-      <small>{isMock ? "시연용 분석 결과" : "분석 결과"}</small>
+      <small role="status">
+        {isMock
+          ? "시연용 분석 결과"
+          : a.status === "failed"
+            ? "분석 불가"
+            : "분석 완료"}
+      </small>
       <h2>{a.score === null ? "분석 불가" : a.score + "점"}</h2>
       <p>{a.message}</p>
       <p className={s.quote}>
@@ -185,19 +185,16 @@ export function Practice({
     set("upload");
     fail("");
     try {
-      let a = await api.submit(item, blob, ctl.signal, levels.current);
-      const id = a.attemptId;
-      const deadline = Date.now() + 90000;
-      while (a.status === "processing") {
-        set("analysis");
-        await delay(500, ctl.signal);
-        if (Date.now() > deadline)
-          throw Error("분석 대기 시간이 지났어요. 다시 요청해 주세요.");
-        a = await api.status(id, ctl.signal);
-      }
+      const a = await analyzeRecording(
+        item,
+        blob,
+        ctl.signal,
+        levels.current,
+        () => set("analysis"),
+      );
       ctl.signal.throwIfAborted();
-      if (a.sentenceId !== item.id || a.attemptId !== id)
-        throw Error("요청과 결과가 일치하지 않아요.");
+      if (active.current !== ctl) return;
+      const id = a.attemptId;
       sessionClips.set(id, { blob, duration: duration.current });
       onDone({
         ...a,

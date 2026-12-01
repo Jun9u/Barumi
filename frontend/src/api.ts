@@ -1,3 +1,11 @@
+import {
+  ApiError,
+  parseAttempt,
+  parseSentences,
+  parseRecords,
+  httpError,
+  validateRecording,
+} from "./voice-contract";
 export type Sentence = { id: string; text: string; category: string };
 export type Issue = { start: number; end: number; description: string };
 export type Attempt = {
@@ -37,7 +45,10 @@ export const demo = {
   list: "normal",
   emptyHistory: false,
 };
-export const isMock = !import.meta.env.VITE_API_BASE_URL;
+const base = (import.meta.env.VITE_API_BASE_URL || "")
+  .trim()
+  .replace(/\/$/, "");
+export const isMock = !base;
 export function delay(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
     signal.throwIfAborted();
@@ -218,33 +229,60 @@ const mock: Api = {
         );
   },
 };
-const base = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");
-async function request<T>(
+async function request(
   path: string,
   signal: AbortSignal,
   body?: FormData,
-): Promise<T> {
-  let response: Response;
+): Promise<unknown> {
+  const timeout = new AbortController();
+  const timer = setTimeout(
+    () =>
+      timeout.abort(
+        new ApiError("TIMEOUT", "대기 시간이 초과됐어요. 다시 요청해 주세요."),
+      ),
+    30000,
+  );
+  const combined = AbortSignal.any([signal, timeout.signal]);
   try {
-    response = await fetch(base + path, {
-      signal,
+    const response = await fetch(base + path, {
+      signal: combined,
       method: body ? "POST" : "GET",
       body,
-      credentials: "include",
+      credentials: "omit",
     });
+    let data: unknown;
+    try {
+      data = await response.json();
+    } catch {
+      combined.throwIfAborted();
+      if (!response.ok) throw httpError(response.status, null);
+      throw new ApiError(
+        "INVALID_RESPONSE",
+        "서버 응답을 읽을 수 없어요. 잠시 후 다시 시도해 주세요.",
+      );
+    }
+    if (!response.ok) throw httpError(response.status, data);
+    return data;
   } catch (e) {
-    signal.throwIfAborted();
-    throw Error("네트워크 연결을 확인해 주세요.", { cause: e });
+    combined.throwIfAborted();
+    if (e instanceof ApiError) throw e;
+    throw new ApiError(
+      "NETWORK_ERROR",
+      "서버에 연결할 수 없어요. 네트워크와 서버 주소를 확인해 주세요.",
+    );
+  } finally {
+    clearTimeout(timer);
   }
-  if (!response.ok)
-    throw Error("서버가 요청을 처리하지 못했어요. (" + response.status + ")");
-  return response.json();
 }
 const live: Api = {
-  sentences: (s) => request("/sentences", s),
-  records: (s) => request("/learning-records", s),
-  status: (id, s) => request("/attempts/" + encodeURIComponent(id), s),
-  submit: (sentence, file, s) => {
+  sentences: async (signal) =>
+    parseSentences(await request("/sentences", signal)),
+  records: async (signal) =>
+    parseRecords(await request("/learning-records", signal)),
+  status: async (id, signal) =>
+    parseAttempt(await request("/attempts/" + encodeURIComponent(id), signal)),
+  submit: async (sentence, file, signal) => {
+    validateRecording(file);
     const form = new FormData();
     form.append("sentenceId", sentence.id);
     const ext: Record<string, string> = {
@@ -256,9 +294,9 @@ const live: Api = {
     form.append(
       "file",
       file,
-      "recording." + (ext[file.type.split(";")[0]] || "bin"),
+      "recording." + (ext[file.type.split(";")[0].toLowerCase()] || "bin"),
     );
-    return request("/attempts", s, form);
+    return parseAttempt(await request("/attempts", signal, form));
   },
 };
 export const api: Api = isMock ? mock : live;

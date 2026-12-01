@@ -28,3 +28,5 @@
 - [음성 데이터 보관 원칙](data/README.md)
 
 **실제 음성, 개인정보, API 키, 모델 파일을 저장소에 올리지 않습니다.**
+
+- [음성 업로드·피드백 API 제안](docs/api/voice-feedback.md)
