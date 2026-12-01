@@ -1,0 +1,28 @@
+entity파일은 DB표 한 장의 설계도다. 
+PracticeRecord, Sentence, User파일 이렇게 3개가 있다.
+
+Sentence파일에는 
+sid 
+content - 연습할 문장 내용
+tag  
+
+
+User파일에는
+uid -사용자 번호
+loginId  
+password 
+gender 
+age 
+
+PracticeRecord파일에는
+user 
+sentence 
+위의 두 개는 다른 표와 이어주는 연결이다.
+
+recordId - 연습 한 번의 번호
+audioUrl -녹음 파일이 저장된 경로
+totalScore 
+feedback 
+practiceDate 
+
+entity파일은 이렇게 설계도로 이런 칸들이 있다고 설계하는 파일이다. 
